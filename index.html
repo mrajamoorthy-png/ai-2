@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>என் AI</title>
+<script src="https://js.puter.com/v2/"></script>
+<style>
+:root{--bg:#000;--side:#000;--text:#eee;--me:#1c1c1c;--acc:#3fbf9d;--line:#2a2a2a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:flex;background:var(--bg);color:var(--text);font:16px/1.7 "Noto Sans Tamil",system-ui,sans-serif}
+aside{width:230px;background:var(--side);padding:16px;display:flex;flex-direction:column;gap:10px}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+button{font:inherit;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);cursor:pointer}
+button.on,#send{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+button:disabled{opacity:.5}
+#chat{flex:1;overflow-y:auto;padding:20px max(16px,calc(50% - 380px))}
+.msg{margin:0 0 18px;white-space:pre-wrap;overflow-wrap:anywhere}
+.me{background:var(--me);padding:8px 14px;border-radius:14px;width:fit-content;max-width:85%;margin-left:auto}
+pre{background:#111;padding:12px;border-radius:10px;overflow:auto;white-space:pre;font-size:14px}
+.msg img,.msg video{max-width:100%;border-radius:12px;display:block}
+footer{padding:10px max(12px,calc(50% - 380px));border-top:1px solid var(--line)}
+#modes{display:flex;gap:6px;margin-bottom:8px}
+#row{display:flex;gap:8px;align-items:flex-end}
+#list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+#list button{text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
+#wrap{position:relative}
+#menu{position:absolute;bottom:110%;left:0;white-space:nowrap}
+#preview{max-height:70px;border-radius:8px;cursor:pointer}
+textarea{flex:1;font:inherit;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);resize:none}
+@media(max-width:700px){body{flex-direction:column}aside{width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:8px;font-size:14px}main{min-height:0}#list{flex:0 0 100%;flex-direction:row;overflow-x:auto}#list button{max-width:150px}}
+</style>
+</head>
+<body>
+<aside>
+  <b>என் AI</b>
+  <button id="new">புதிய உரையாடல்</button>
+  <button id="login">Google மூலம் உள்நுழை</button>
+  <div id="user"></div>
+  <div id="count"></div>
+  <div id="list"></div>
+</aside>
+<main>
+  <div id="chat"></div>
+  <footer>
+    <div id="modes">
+      <button class="on" data-m="chat">கேள்வி / Coding</button>
+      <button data-m="image">படம்</button>
+      <button data-m="code">Code உருவாக்கு</button>
+    </div>
+    <img id="preview" hidden alt="சேர்த்த படம் (நீக்கத் தொடவும்)">
+    <div id="row">
+      <div id="wrap">
+        <button id="plus" aria-label="சேர்">+</button>
+        <button id="menu" hidden>படம் சேர் (Add image)</button>
+        <input id="file" type="file" accept="image/*" hidden>
+      </div>
+      <textarea id="q" rows="2" placeholder="உங்கள் கேள்வியை எழுதுங்கள்"></textarea>
+      <button id="send">அனுப்பு</button>
+    </div>
+  </footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const LIMIT = 200;
+const SYSTEM = {role: 'system', content: 'எப்போதும் தமிழில் சுருக்கமாகவும் தெளிவாகவும் பதில் சொல். Code மட்டும் ஆங்கிலத்தில், ``` குறிகளுக்குள் எழுது.'};
+let mode = 'chat', history = [SYSTEM], email = 'guest', file = null, chats = [], current = null, db;
+
+function usage() {
+  const today = new Date().toDateString();
+  let u;
+  try { u = JSON.parse(localStorage.getItem('use:' + email)); } catch (e) {}
+  return u && u.day === today ? u : {day: today, image: 0};
+}
+function save(u) {
+  try { localStorage.setItem('use:' + email, JSON.stringify(u)); } catch (e) {}
+  showCount();
+}
+function showCount() {
+  const u = usage();
+  $('count').textContent = `இன்றைய படங்கள் ${u.image}/${LIMIT}`;
+}
+const open = indexedDB.open('my-ai', 1);
+open.onupgradeneeded = () => open.result.createObjectStore('chats', {keyPath: 'id'});
+open.onsuccess = () => {
+  db = open.result;
+  db.transaction('chats').objectStore('chats').getAll().onsuccess = e => { chats = e.target.result; showList(); };
+};
+function keep(chat, item) {
+  chat.items.push(item);
+  if (db) db.transaction('chats', 'readwrite').objectStore('chats').put(chat);
+}
+function showList() {
+  $('list').textContent = '';
+  [...chats].reverse().forEach(c => {
+    const b = document.createElement('button');
+    b.textContent = c.title;
+    b.onclick = () => load(c);
+    $('list').append(b);
+  });
+}
+function picture(src, box) {
+  const img = new Image();
+  img.src = src;
+  box.append(img);
+}
+function load(c) {
+  if ($('send').disabled) return;
+  current = c;
+  history = [SYSTEM];
+  $('chat').textContent = '';
+  c.items.forEach(m => {
+    const box = add('', m.role === 'user' ? 'me' : '');
+    if (m.text) render(box, m.text);
+    if (m.src) picture(m.src, box);
+    if (m.text) history.push({role: m.role, content: m.text});
+  });
+}
+function clearFile() { file = null; $('file').value = ''; $('preview').hidden = true; }
+const toDataURL = blob => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(blob); });
+function add(text, cls = '') {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls;
+  d.textContent = text;
+  $('chat').append(d);
+  $('chat').scrollTop = $('chat').scrollHeight;
+  return d;
+}
+function render(box, text) {
+  box.textContent = '';
+  text.split('```').forEach((part, i) => {
+    const el = document.createElement(i % 2 ? 'pre' : 'span');
+    el.textContent = i % 2 ? part.replace(/^[\w+#-]*\n/, '') : part;
+    box.append(el);
+  });
+}
+async function signedIn() {
+  const user = await puter.auth.getUser();
+  email = user.username;
+  $('user').textContent = user.email || user.username;
+  $('login').hidden = true;
+  showCount();
+}
+async function login() {
+  await puter.auth.signIn();
+  await signedIn();
+}
+async function send() {
+  const text = $('q').value.trim();
+  if (!text || $('send').disabled) return;
+  if (!puter.auth.isSignedIn()) {
+    try { await login(); } catch (e) { add('முதலில் உள்நுழையுங்கள்.'); return; }
+  }
+  const kind = file ? 'image' : mode;
+  if (kind === 'image' && usage().image >= LIMIT) { add('இன்றைய 200 பட வரம்பு முடிந்தது. நாளை முயற்சிக்கவும்.'); return; }
+  $('send').disabled = true;
+  $('q').value = '';
+  const source = file;
+  clearFile();
+  if (!current) { current = {id: Date.now(), title: text.slice(0, 40), items: []}; chats.push(current); showList(); }
+  const chat = current;
+  const mine = add(text, 'me');
+  const original = source ? await toDataURL(source) : null;
+  if (original) picture(original, mine);
+  keep(chat, {role: 'user', text, src: original});
+  const box = add('ஒரு நிமிடம்…');
+  try {
+    if (kind === 'image') {
+      const options = source ? {model: 'google/gemini-3-pro-image', input_image: source, input_image_mime_type: source.type} : {};
+      const img = await puter.ai.txt2img(text, options);
+      box.textContent = '';
+      box.append(img);
+      const src = img.src.startsWith('data:') ? img.src : await fetch(img.src).then(x => x.blob()).then(toDataURL).catch(() => img.src);
+      keep(chat, {role: 'assistant', src});
+      const u = usage(); u.image++; save(u);
+    } else {
+      const ask = kind === 'code' ? 'இதற்கு முழுமையாக இயங்கும் code எழுது: ' + text : text;
+      history.push({role: 'user', content: ask});
+      const stream = await puter.ai.chat(history, {stream: true});
+      let answer = '';
+      for await (const part of stream) {
+        answer += part?.text || '';
+        render(box, answer);
+        $('chat').scrollTop = $('chat').scrollHeight;
+      }
+      history.push({role: 'assistant', content: answer});
+      keep(chat, {role: 'assistant', text: answer});
+    }
+  } catch (e) {
+    box.textContent = 'பதில் கிடைக்கவில்லை: ' + (e?.error?.message || e?.message || 'Puter இலவச அளவு முடிந்திருக்கலாம்.');
+  }
+  $('send').disabled = false;
+}
+
+$('plus').onclick = () => $('menu').hidden = !$('menu').hidden;
+$('menu').onclick = () => { $('menu').hidden = true; $('file').click(); };
+$('file').onchange = () => {
+  file = $('file').files[0] || null;
+  if (file) { $('preview').src = URL.createObjectURL(file); $('preview').hidden = false; }
+};
+$('preview').onclick = clearFile;
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
+  mode = b.dataset.m;
+  document.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x === b));
+});
+$('send').onclick = send;
+$('q').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+$('login').onclick = () => login().catch(() => add('உள்நுழைவு நிறைவடையவில்லை.'));
+$('new').onclick = () => { if ($('send').disabled) return; current = null; clearFile(); history = [SYSTEM]; $('chat').textContent = ''; };
+add('வணக்கம்! என்ன உதவி வேண்டும்?');
+showCount();
+if (puter.auth.isSignedIn()) signedIn();
+</script>
+</body>
+</html>
