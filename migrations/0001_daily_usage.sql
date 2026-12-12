@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS daily_usage (
+  day TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0 AND count <= 100)
+);
