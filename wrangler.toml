@@ -1,0 +1,12 @@
+name = "ai-2-image-app"
+pages_build_output_dir = "."
+compatibility_date = "2026-12-13"
+
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ai-2-daily-usage"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
